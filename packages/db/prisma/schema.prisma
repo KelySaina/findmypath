@@ -1,0 +1,292 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────
+
+enum ExperienceLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+enum LearningStyle {
+  VISUAL
+  READING
+  HANDS_ON
+  VIDEO
+  MIXED
+}
+
+enum ITProfile {
+  FRONTEND
+  BACKEND
+  FULLSTACK
+  DEVOPS
+  MOBILE
+  DATA_SCIENCE
+  AI_ML
+  CYBER_SECURITY
+  CLOUD
+  DATABASE
+  QA
+  GAME_DEV
+  SYSTEM_DESIGN
+  OTHER
+}
+
+enum PathStatus {
+  ACTIVE
+  COMPLETED
+  PAUSED
+  ABANDONED
+}
+
+enum NodeStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+}
+
+enum SkillSource {
+  SELF_REPORTED
+  QUIZ
+  PROJECT
+  ONBOARDING
+}
+
+enum RoadmapCategory {
+  LANGUAGE
+  FRAMEWORK
+  TOOL
+  CONCEPT
+  ROLE
+  SPECIALIZATION
+}
+
+enum TopicDifficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+// ─── Users & Auth ────────────────────────────────────────
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  passwordHash    String
+  firstName       String
+  lastName        String
+  avatarUrl       String?
+  isEmailVerified Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  lastLoginAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  profile          Profile?
+  learningPaths    LearningPath[]
+  skillAssessments SkillAssessment[]
+  refreshTokens    RefreshToken[]
+  quizAttempts     QuizAttempt[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([token])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// ─── User Profile & Preferences ─────────────────────────
+
+model Profile {
+  id                    String          @id @default(cuid())
+  userId                String          @unique
+  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentRole           ITProfile       @default(OTHER)
+  targetRole            ITProfile       @default(OTHER)
+  experienceLevel       ExperienceLevel @default(BEGINNER)
+  preferredLearningStyle LearningStyle  @default(MIXED)
+  weeklyHoursAvailable  Int             @default(10)
+  goals                 String[]
+  knownTechnologies     String[]
+  bio                   String?
+  onboardingCompleted   Boolean         @default(false)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  @@map("profiles")
+}
+
+// ─── Roadmaps (sourced from roadmap.sh data) ─────────────
+
+model Roadmap {
+  id             String          @id @default(cuid())
+  slug           String          @unique
+  title          String
+  description    String
+  category       RoadmapCategory
+  targetProfile  ITProfile
+  difficulty     TopicDifficulty @default(BEGINNER)
+  estimatedHours Int             @default(0)
+  iconUrl        String?
+  isActive       Boolean         @default(true)
+  sortOrder      Int             @default(0)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  topics        RoadmapTopic[]
+  learningPaths LearningPath[]
+
+  @@index([slug])
+  @@index([targetProfile])
+  @@map("roadmaps")
+}
+
+model RoadmapTopic {
+  id               String          @id @default(cuid())
+  roadmapId        String
+  roadmap          Roadmap         @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  parentId         String?
+  parent           RoadmapTopic?   @relation("TopicHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children         RoadmapTopic[]  @relation("TopicHierarchy")
+  title            String
+  slug             String
+  description      String?
+  content          String?         // markdown content
+  difficulty       TopicDifficulty @default(BEGINNER)
+  estimatedMinutes Int             @default(30)
+  sortOrder        Int             @default(0)
+  resourceLinks    Json?           // [{title, url, type}]
+  tags             String[]
+  isOptional       Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  pathNodes     PathNode[]
+  quizQuestions QuizQuestion[]
+
+  @@unique([roadmapId, slug])
+  @@index([roadmapId])
+  @@index([parentId])
+  @@map("roadmap_topics")
+}
+
+// ─── Learning Paths (personalized per user) ──────────────
+
+model LearningPath {
+  id              String     @id @default(cuid())
+  userId          String
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roadmapId       String
+  roadmap         Roadmap    @relation(fields: [roadmapId], references: [id])
+  title           String
+  description     String?
+  status          PathStatus @default(ACTIVE)
+  currentLevel    ExperienceLevel @default(BEGINNER)
+  targetLevel     ExperienceLevel @default(ADVANCED)
+  progressPercent Float      @default(0)
+  estimatedWeeks  Int        @default(0)
+  startedAt       DateTime   @default(now())
+  completedAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  nodes PathNode[]
+
+  @@index([userId])
+  @@index([roadmapId])
+  @@index([status])
+  @@map("learning_paths")
+}
+
+model PathNode {
+  id              String      @id @default(cuid())
+  learningPathId  String
+  learningPath    LearningPath @relation(fields: [learningPathId], references: [id], onDelete: Cascade)
+  roadmapTopicId  String
+  roadmapTopic    RoadmapTopic @relation(fields: [roadmapTopicId], references: [id])
+  sortOrder       Int          @default(0)
+  status          NodeStatus   @default(NOT_STARTED)
+  personalNotes   String?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  timeSpentMinutes Int         @default(0)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@unique([learningPathId, roadmapTopicId])
+  @@index([learningPathId])
+  @@index([status])
+  @@map("path_nodes")
+}
+
+// ─── Skills & Assessments ────────────────────────────────
+
+model SkillAssessment {
+  id         String          @id @default(cuid())
+  userId     String
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill      String
+  level      ExperienceLevel
+  source     SkillSource     @default(SELF_REPORTED)
+  confidence Float           @default(0.5) // 0-1
+  assessedAt DateTime        @default(now())
+
+  @@index([userId])
+  @@index([skill])
+  @@map("skill_assessments")
+}
+
+// ─── Quizzes ─────────────────────────────────────────────
+
+model QuizQuestion {
+  id             String       @id @default(cuid())
+  topicId        String
+  topic          RoadmapTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  question       String
+  options        Json         // string[]
+  correctIndex   Int
+  explanation    String?
+  difficulty     TopicDifficulty @default(BEGINNER)
+  createdAt      DateTime     @default(now())
+
+  attempts QuizAttempt[]
+
+  @@index([topicId])
+  @@map("quiz_questions")
+}
+
+model QuizAttempt {
+  id           String       @id @default(cuid())
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionId   String
+  question     QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedIndex Int
+  isCorrect    Boolean
+  answeredAt   DateTime     @default(now())
+
+  @@index([userId])
+  @@index([questionId])
+  @@map("quiz_attempts")
+}

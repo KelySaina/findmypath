@@ -1,0 +1,4 @@
+# Place SSL certificates here
+# - fullchain.pem
+# - privkey.pem
+# Use Let's Encrypt / Certbot to generate free certs
